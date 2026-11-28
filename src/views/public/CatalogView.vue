@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppFooter from '@/components/layout/AppFooter.vue'
 import ProductCard from '@/components/products/ProductCard.vue'
-import { useCatalogFavorites } from '@/composables/useCatalogFavorites'
 import { errorMessage, listCategories, listProducts } from '@/services/catalog.service'
 import type { CategorySummary, ProductListItem } from '@/types/catalog.types'
 
@@ -17,7 +16,6 @@ const PAGE_SIZE = 12
 
 const route = useRoute()
 const router = useRouter()
-const favorites = useCatalogFavorites()
 const categories = ref<CategorySummary[]>([])
 const items = ref<ProductListItem[]>([])
 const total = ref(0)
@@ -73,7 +71,6 @@ function changeSort(event: Event) {
 }
 
 onMounted(async () => {
-  favorites.load()
   try {
     categories.value = await listCategories()
   } catch {
@@ -144,9 +141,6 @@ watch(() => route.fullPath, () => load(true), { immediate: true })
           v-for="p in items"
           :key="p.id"
           :product="p"
-          show-favorite
-          :favorited="favorites.isFavorite(p.id)"
-          @toggle-favorite="favorites.toggle"
         />
       </div>
 

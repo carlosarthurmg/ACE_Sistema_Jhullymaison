@@ -3,7 +3,6 @@ import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AppFooter from '@/components/layout/AppFooter.vue'
 import ProductCard from '@/components/products/ProductCard.vue'
-import { useCatalogFavorites } from '@/composables/useCatalogFavorites'
 import { listCategories, listProducts } from '@/services/catalog.service'
 import type { CategorySummary, ProductListItem } from '@/types/catalog.types'
 import { STORE, whatsappUrl } from '@/utils/store-info'
@@ -11,10 +10,8 @@ import { STORE, whatsappUrl } from '@/utils/store-info'
 const categories = ref<CategorySummary[]>([])
 const featured = ref<ProductListItem[]>([])
 const loadFailed = ref(false)
-const favorites = useCatalogFavorites()
 
 onMounted(async () => {
-  favorites.load()
   try {
     const [cats, products] = await Promise.all([listCategories(), listProducts({ sort: 'newest', pageSize: 4 })])
     categories.value = cats
@@ -63,9 +60,6 @@ onMounted(async () => {
           v-for="p in featured"
           :key="p.id"
           :product="p"
-          show-favorite
-          :favorited="favorites.isFavorite(p.id)"
-          @toggle-favorite="favorites.toggle"
         />
       </div>
     </section>
