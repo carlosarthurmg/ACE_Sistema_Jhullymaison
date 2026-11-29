@@ -25,6 +25,8 @@ Execute as ações em `/admin/pedidos` com uma sessão administrativa do plano A
 | F5 | Cancelar pedido já entregue | 409 `ORDER_FINALIZED` |
 | F6 | Chamar qualquer rota sem cookie ou com cookie de cliente | 401 / 403 |
 | F7 | `status = "xxx"`, id fora do formato UUID, data `2026-13-45` | 400 `VALIDATION_ERROR` / 404 |
+| F8 | `GET /api/admin/orders?page=0` (ou `page=abc`) | 400 `INVALID_PAGE` (antes a página era corrigida em silêncio) |
+| F9 | `POST /api/admin/orders` com sessão admin e origem válida | 405 `METHOD_NOT_ALLOWED` com cabeçalho `Allow: GET` |
 
 ## Fila de e-mail (RF20, RNF07)
 | # | Ação | Esperado |

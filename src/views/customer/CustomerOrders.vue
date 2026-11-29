@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import { useRoute } from "vue-router";
 import { api } from "@/services/api-client";
-import { labels, date, money, type Order } from "../admin/order-display";
+import { useAsyncData } from "@/composables/useAsyncData";
+import { usePagedList } from "@/composables/usePagedList";
+import { date, labels, money, type Order } from "@/utils/order-display";
 import { pricePurchasedItems, type PurchasedItem } from "../order-pricing";
 
 interface Detail extends Order {
@@ -10,68 +12,46 @@ interface Detail extends Order {
   payment_method: string;
   order_items: (PurchasedItem & {
     id: string;
-    quantity: number;
     product_name_snapshot: string;
-    variant_name_snapshot: string;
+    variant_name_snapshot: string | null;
   })[];
   order_status_history: { new_status: string; changed_at: string }[];
 }
-const route = useRoute(),
-  items = ref<Order[]>([]),
-  detail = ref<Detail>(),
-  error = ref(""),
-  page = ref(1),
-  total = ref(0),
-  busy = ref(false);
-let sequence = 0;
-async function load(n = 1) {
-  const current = ++sequence;
-  error.value = "";
-  busy.value = true;
-  detail.value = undefined;
-  items.value = [];
-  total.value = 0;
-  try {
-    if (route.params.id) {
-      const result = await api.get<Detail>("/api/orders/" + route.params.id);
-      if (sequence === current) detail.value = result;
-    } else {
-      const result = await api.get<{ items: Order[]; total: number }>(
-        "/api/orders?page=" + n,
-      );
-      if (sequence === current) {
-        items.value = result.items;
-        total.value = result.total;
-        page.value = n;
-      }
-    }
-  } catch (e) {
-    if (sequence === current) error.value = (e as Error).message;
-  } finally {
-    if (sequence === current) busy.value = false;
-  }
-}
+
+// Mesma tela para /meus-pedidos (lista) e /meus-pedidos/:id (detalhe).
+const route = useRoute();
+const list = usePagedList<Order>((page) => api.get("/api/orders?page=" + page));
+const detail = useAsyncData(() => api.get<Detail>("/api/orders/" + route.params.id));
+
+const order = detail.data;
+const viewing = computed(() => !!route.params.id);
+const error = computed(() => (viewing.value ? detail.error.value : list.error.value));
+const busy = computed(() => (viewing.value ? detail.busy.value : list.busy.value));
+const breakdown = computed(() => pricePurchasedItems(order.value?.order_items ?? []));
+
 watch(
   () => route.params.id,
-  () => load(),
+  (id) => (id ? detail.load() : list.load()),
   { immediate: true },
 );
-const breakdown = computed(() => pricePurchasedItems(detail.value?.order_items ?? []));
 </script>
+
 <template>
   <main class="mx-auto max-w-3xl p-6">
     <h1 class="my-4 font-display text-3xl">
-      {{ detail ? "Pedido " + detail.order_code : "Meus pedidos" }}
+      {{ viewing && order ? "Pedido " + order.order_code : "Meus pedidos" }}
     </h1>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="busy">Carregando…</p>
-    <template v-else-if="detail"
-      ><p>Pedido · {{ labels[detail.order_status] }}</p>
+    <p v-else-if="busy" role="status">Carregando…</p>
+
+    <template v-else-if="viewing && order">
+      <p>Pedido · {{ labels[order.order_status] }}</p>
       <p>
-        Pagamento · {{ labels[detail.payment_status] }} ·
-        {{ labels[detail.payment_method] }}
+        Pagamento · {{ labels[order.payment_status] }} ·
+        {{ labels[order.payment_method] }}
       </p>
-      <p>{{ date(detail.created_at) }} · {{ money(detail.total) }}</p>
+      <p>{{ date(order.created_at) }} · {{ money(order.total) }}</p>
+
       <h2 class="mt-4 font-bold">Itens</h2>
       <ul>
         <li v-for="i in breakdown.lines" :key="i.id">
@@ -80,22 +60,22 @@ const breakdown = computed(() => pricePurchasedItems(detail.value?.order_items ?
         </li>
       </ul>
       <p>Subtotal dos itens: {{ money(breakdown.subtotal) }}</p>
+
       <h2 class="mt-4 font-bold">Histórico</h2>
       <ol>
-        <li v-for="h in detail.order_status_history">
+        <li v-for="(h, index) in order.order_status_history" :key="index">
           {{ date(h.changed_at) }} · {{ labels[h.new_status] }}
         </li>
       </ol>
-      <RouterLink
-        class="inline-flex min-h-11 items-center underline"
-        to="/meus-pedidos"
-        >Voltar aos pedidos</RouterLink
-      ></template
-    >
-    <template v-else
-      ><p>{{ total }} pedido(s)</p>
+      <RouterLink class="inline-flex min-h-11 items-center underline" to="/meus-pedidos">
+        Voltar aos pedidos
+      </RouterLink>
+    </template>
+
+    <template v-else-if="!viewing">
+      <p>{{ list.total.value }} pedido(s)</p>
       <ul>
-        <li v-for="o in items" :key="o.id">
+        <li v-for="o in list.items.value" :key="o.id">
           <RouterLink
             class="inline-flex min-h-11 items-center underline"
             :to="'/meus-pedidos/' + o.id"
@@ -106,18 +86,21 @@ const breakdown = computed(() => pricePurchasedItems(detail.value?.order_items ?
         </li>
       </ul>
       <button
+        type="button"
         class="min-h-11 px-3"
-        :disabled="page <= 1"
-        @click="load(page - 1)"
+        :disabled="!list.hasPrevious.value"
+        @click="list.previous()"
       >
-        Anterior</button
-      ><button
+        Anterior
+      </button>
+      <button
+        type="button"
         class="min-h-11 px-3"
-        :disabled="page * 20 >= total"
-        @click="load(page + 1)"
+        :disabled="!list.hasNext.value"
+        @click="list.next()"
       >
         Próxima
-      </button></template
-    >
+      </button>
+    </template>
   </main>
 </template>

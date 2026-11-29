@@ -2,37 +2,40 @@ import type { Config } from "@netlify/functions";
 import { requireAdmin } from "./_shared/auth";
 import { fail, ok } from "./_shared/response";
 import { getServiceClient } from "./_shared/supabase";
+import {
+  dayStart,
+  isIsoDate,
+  logError,
+  methodNotAllowed,
+  nextDayStart,
+  todayInStoreZone,
+} from "./_shared/http-utils";
 
-export default async function sales(request: Request) {
+// GET /api/admin/reports/sales?from=AAAA-MM-DD&to=AAAA-MM-DD
+// Só entram pedidos pagos e não cancelados (regra aplicada em admin_sales_summary).
+export default async function sales(request: Request): Promise<Response> {
   try {
     const auth = await requireAdmin(request);
     if (!auth.ok) return auth.response;
-    if (request.method !== "GET")
-      return fail(405, "METHOD_NOT_ALLOWED", "Método inválido.");
+    if (request.method !== "GET") return methodNotAllowed(["GET"]);
+
     const params = new URL(request.url).searchParams;
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/Fortaleza",
-    }).format(new Date());
+    const today = todayInStoreZone();
     const from = params.get("from") ?? today.slice(0, 8) + "01";
     const to = params.get("to") ?? today;
-    const valid = (v: string) =>
-      /^\d{4}-\d{2}-\d{2}$/.test(v) &&
-      Number.isFinite(Date.parse(v)) &&
-      new Date(v).toISOString().startsWith(v);
-    if (!valid(from) || !valid(to) || from > to)
+    if (!isIsoDate(from) || !isIsoDate(to) || from > to)
       return fail(400, "INVALID_PERIOD", "Confira o período informado.");
-    const end = Date.parse(to + "T00:00:00-03:00") + 86400000;
-    const { data, error } = await getServiceClient().rpc(
-      "admin_sales_summary",
-      {
-        p_from: from + "T00:00:00-03:00",
-        p_until: new Date(end).toISOString(),
-      },
-    );
+
+    const { data, error } = await getServiceClient().rpc("admin_sales_summary", {
+      p_from: dayStart(from),
+      p_until: nextDayStart(to),
+    });
     if (error) throw error;
     return ok({ ...data, from, to });
-  } catch {
+  } catch (error) {
+    logError("admin-reports", error);
     return fail(500, "REPORT_ERROR", "Não foi possível gerar o relatório.");
   }
 }
+
 export const config: Config = { path: "/api/admin/reports/sales" };

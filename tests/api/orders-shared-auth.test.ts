@@ -86,3 +86,62 @@ it("recusa alteração administrativa por cliente com origem válida", async () 
   expect((await orders(r)).status).toBe(403);
   expect(requests).toHaveLength(2);
 });
+
+it.each([
+  ["/api/admin/orders?page=0", orders],
+  ["/api/admin/orders?page=abc", orders],
+  ["/api/admin/customers?page=-1", customers],
+  ["/api/orders?page=1.5", history],
+])("rejeita página inválida em %s com 400", async (path, endpoint) => {
+  const { request } = session("admin");
+  const response = await endpoint(request(path));
+  expect(response.status).toBe(400);
+  expect((await response.json()).error.code).toBe("INVALID_PAGE");
+});
+
+it("valida filtros de data e status da listagem de pedidos antes de consultar", async () => {
+  const { request, requests } = session("admin");
+  for (const path of [
+    "/api/admin/orders?from=2026-13-45",
+    "/api/admin/orders?from=2026-11-20&to=2026-11-01",
+    "/api/admin/orders?status=xxx",
+    "/api/admin/orders?payment=xxx",
+  ]) {
+    const response = await orders(request(path));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe("VALIDATION_ERROR");
+  }
+  expect(requests.some(url => url.pathname === "/rest/v1/orders")).toBe(false);
+});
+
+it("responde 405 com Allow quando a listagem recebe outro método", async () => {
+  vi.stubEnv("APP_BASE_URL", "https://loja.test");
+  const { request } = session("admin");
+  const post = new Request(request("/api/admin/orders"), { method: "POST" });
+  post.headers.set("origin", "https://loja.test");
+  const response = await orders(post);
+  expect(response.status).toBe(405);
+  expect(response.headers.get("Allow")).toBe("GET");
+});
+
+it("devolve o tamanho de página na listagem do cliente e respeita page_size", async () => {
+  const { request, requests } = session("customer");
+  const response = await history(request("/api/orders?page=2&page_size=5"));
+  expect((await response.json()).data).toMatchObject({ page: 2, page_size: 5 });
+  const read = requests.find(url => url.pathname === "/rest/v1/orders");
+  expect(read?.searchParams.get("offset")).toBe("5");
+  expect(read?.searchParams.get("limit")).toBe("5");
+});
+
+it("registra falhas inesperadas sem vazar detalhes na resposta", async () => {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { request } = session("admin");
+  vi.spyOn(database, "getServiceClient").mockImplementation(() => {
+    throw new Error("SUPABASE_NOT_CONFIGURED");
+  });
+  const response = await reports(request("/api/admin/reports/sales"));
+  expect(response.status).toBe(500);
+  expect(JSON.stringify(await response.json())).not.toContain("SUPABASE");
+  expect(spy).toHaveBeenCalledWith("[admin-reports] Error message=SUPABASE_NOT_CONFIGURED");
+  spy.mockRestore();
+});
