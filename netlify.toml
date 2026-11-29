@@ -20,3 +20,13 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# Cabeçalhos de segurança básicos (RNF13). O HTTPS e o HSTS vêm da hospedagem Netlify.
+# A Content-Security-Policy ainda NÃO está configurada: precisa de teste dedicado (Tailwind, fotos do Storage).
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
