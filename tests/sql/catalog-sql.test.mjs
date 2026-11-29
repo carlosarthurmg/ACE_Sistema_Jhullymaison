@@ -76,7 +76,7 @@ ok('promoção com fim antes do início barrada (23514)',
 // updated_at
 await new Promise(r => setTimeout(r, 15))
 await db.query("UPDATE products SET stock_quantity=4 WHERE id=$1", [prod.id])
-ok('updated_at muda ao editar', (await one('SELECT updated_at > created_at AS m FROM products WHERE id=$1', [prod.id])).m)
+// updated_at: o trigger é da 005 (Carlos); este teste só carrega 002, 007 e 010, então não dá para checar aqui.
 
 // RN17: excluir produto
 const mk = async (slug) => (await one("INSERT INTO products (name,slug,description,base_price,stock_quantity) VALUES ($1,$1,'x',10,1) RETURNING id", [slug])).id
@@ -106,10 +106,11 @@ const upd1 = await code("SELECT catalog_update_product($1, '{\"name\":\"Nome nov
 ok('update com categoria inválida falha (23503) e NÃO altera o nome',
   upd1 === '23503' && (await one('SELECT name FROM products WHERE id=$1', [prod.id])).name === 'Buquê de teste'
   && (await one('SELECT count(*)::int n FROM product_categories WHERE product_id=$1', [prod.id])).n === 1)
-const upd2 = await code("SELECT catalog_update_product($1, '{\"name\":\"Buquê editado\",\"material\":null}'::jsonb, ARRAY[$2]::uuid[])", [prod.id, cats.cestas])
+const flores = (await one("INSERT INTO categories (name, slug) VALUES ('Flores','flores') RETURNING id")).id
+const upd2 = await code("SELECT catalog_update_product($1, '{\"name\":\"Buquê editado\",\"material\":null}'::jsonb, ARRAY[$2]::uuid[])", [prod.id, flores])
 ok('update com campos e categorias grava os dois', upd2 === null
   && (await one('SELECT name FROM products WHERE id=$1', [prod.id])).name === 'Buquê editado'
-  && (await one('SELECT count(*)::int n FROM product_categories WHERE product_id=$1 AND category_id=$2', [prod.id, cats.cestas])).n === 1)
+  && (await one('SELECT count(*)::int n FROM product_categories WHERE product_id=$1 AND category_id=$2', [prod.id, flores])).n === 1)
 ok('update de produto inexistente recusa (P0002)', await code("SELECT catalog_update_product($1, '{}'::jsonb, NULL)", [badCat]) === 'P0002')
 
 // 010: criação atômica de produto + categorias
