@@ -68,6 +68,7 @@ async function addToCart() {
   try {
     await cart.addItem({
       product_id: p.id,
+      product_slug: p.slug,
       variant_id: selection.variantId,
       addon_ids: [...selection.addonIds],
       quantity: quantity.value,

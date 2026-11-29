@@ -1,5 +1,8 @@
-<script setup lang="ts"></script>
+<script setup lang="ts">
+import AppHeader from "@/components/layout/AppHeader.vue";
+</script>
 
 <template>
+  <AppHeader />
   <RouterView />
 </template>
