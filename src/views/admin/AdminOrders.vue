@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { api } from "@/services/api-client";
 import { usePagedList } from "@/composables/usePagedList";
+import StatusBadge from "@/components/orders/StatusBadge.vue";
 import {
   labels,
   money,
@@ -67,13 +68,31 @@ onMounted(() => list.load());
   <p v-else-if="list.busy.value" role="status">Carregando…</p>
   <p v-else>{{ list.total.value }} pedido(s)</p>
 
-  <ul>
-    <li v-for="o in list.items.value" :key="o.id">
-      <RouterLink :to="'/admin/pedidos/' + o.id">{{ o.order_code }}</RouterLink>
-      · {{ o.customer.name }} · {{ labels[o.order_status] }} ·
-      {{ labels[o.payment_status] }} · {{ money(o.total) }}
-    </li>
-  </ul>
+  <div v-if="list.items.value.length" class="table-wrap">
+    <table>
+      <caption class="sr-only-label">Lista de pedidos</caption>
+      <thead>
+        <tr>
+          <th scope="col">Pedido</th>
+          <th scope="col">Cliente</th>
+          <th scope="col">Status</th>
+          <th scope="col">Pagamento</th>
+          <th scope="col" class="num">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="o in list.items.value" :key="o.id">
+          <th scope="row">
+            <RouterLink :to="'/admin/pedidos/' + o.id">{{ o.order_code }}</RouterLink>
+          </th>
+          <td>{{ o.customer.name ?? "Cliente anonimizado" }}</td>
+          <td><StatusBadge :status="o.order_status" /></td>
+          <td><StatusBadge :status="o.payment_status" /></td>
+          <td class="num">{{ money(o.total) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 
   <div class="actions">
     <button type="button" :disabled="!list.hasPrevious.value" @click="list.previous()">
@@ -84,3 +103,44 @@ onMounted(() => list.load());
     </button>
   </div>
 </template>
+
+<style scoped>
+.table-wrap {
+  overflow-x: auto;
+  background: #fff;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--color-brand-black) 15%, transparent);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1rem;
+}
+th,
+td {
+  padding: 0.5rem 1rem;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-brand-black) 12%, transparent);
+}
+thead th {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: color-mix(in srgb, var(--color-brand-black) 70%, transparent);
+  background: color-mix(in srgb, var(--color-brand-cream) 60%, #fff);
+  white-space: nowrap;
+}
+tbody tr:last-child > * {
+  border-bottom: 0;
+}
+tbody tr:hover {
+  background: color-mix(in srgb, var(--color-brand-gold) 8%, transparent);
+}
+.num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+</style>

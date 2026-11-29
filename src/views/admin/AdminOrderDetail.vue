@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { api } from "@/services/api-client";
 import { useAsyncData } from "@/composables/useAsyncData";
+import StatusBadge from "@/components/orders/StatusBadge.vue";
 import {
   date,
   isOrderFinal,
@@ -90,9 +91,10 @@ onMounted(() => detail.load());
 
   <template v-if="order">
     <h1>Pedido {{ order.order_code }}</h1>
-    <p>
-      {{ labels[order.order_status] }} · {{ labels[order.payment_status] }} ·
-      {{ labels[order.payment_method] }} · {{ money(order.total) }}
+    <p class="flex flex-wrap items-center gap-2">
+      <StatusBadge :status="order.order_status" />
+      <StatusBadge :status="order.payment_status" />
+      <span>· {{ labels[order.payment_method] }} · <strong>{{ money(order.total) }}</strong></span>
     </p>
 
     <h2>Cliente e entrega</h2>
