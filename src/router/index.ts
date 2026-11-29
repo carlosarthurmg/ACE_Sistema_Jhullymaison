@@ -6,6 +6,19 @@ import { catalogRoutes } from "./catalog.routes";
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: "/meus-pedidos/:id?", component: () => import("@/views/customer/CustomerOrders.vue") },
+    {
+      path: "/admin",
+      component: () => import("@/views/admin/AdminLayout.vue"),
+      children: [
+        { path: "", redirect: "/admin/pedidos" },
+        { path: "pedidos", component: () => import("@/views/admin/AdminOrders.vue") },
+        { path: "pedidos/:id", component: () => import("@/views/admin/AdminOrderDetail.vue") },
+        { path: "clientes", component: () => import("@/views/admin/AdminCustomers.vue") },
+        { path: "clientes/:id", component: () => import("@/views/admin/AdminCustomers.vue") },
+        { path: "relatorios", component: () => import("@/views/admin/AdminReports.vue") },
+      ],
+    },
     // Catálogo (Rodolfo): /, /catalogo, /produto/:slug, /sobre, /admin/produtos*, /admin/categorias
     ...catalogRoutes,
     {
