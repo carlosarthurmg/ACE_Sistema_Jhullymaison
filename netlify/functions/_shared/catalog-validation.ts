@@ -95,3 +95,10 @@ export function slugify(input: string): string {
 export function cleanSearch(value: string | null): string {
   return (value ?? '').replace(/[%,()*\\_]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
 }
+
+/** Período válido: a data final precisa ser posterior à inicial. Também usado com a data já salva no banco (PATCH de uma data só). */
+export function isValidPromotionWindow(startsAt: string | Date, endsAt: string | Date): boolean {
+  const start = new Date(startsAt).getTime()
+  const end = new Date(endsAt).getTime()
+  return Number.isFinite(start) && Number.isFinite(end) && end > start
+}

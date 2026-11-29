@@ -23,6 +23,7 @@ await db.exec(`
   CREATE TABLE public.cart_items  (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, product_id uuid NOT NULL REFERENCES public.products(id) ON DELETE RESTRICT);
 `)
 await db.exec(fs.readFileSync(M + '007_catalog_atomic_operations.sql', 'utf8'))
+await db.exec(fs.readFileSync(M + '010_catalog_promotion_guard_and_atomic_product.sql', 'utf8'))
 await db.exec(`
   INSERT INTO categories (name, slug) VALUES ('Buquês','buques'), ('Cestas','cestas');
   INSERT INTO products (name, slug, description, base_price, stock_quantity, is_approved)
@@ -91,11 +92,41 @@ ok('produto sem pedido é excluído (mesmo estando em carrinho) e devolve as fot
   && (await one('SELECT count(*)::int n FROM cart_items WHERE product_id=$1', [noOrder])).n === 0)
 ok('excluir produto inexistente recusa (P0002)', await code('SELECT catalog_delete_product($1)', ['00000000-0000-0000-0000-000000000000']) === 'P0002')
 
+// 010: preço-base x promoção (o trigger de promoção sozinho não protege a alteração posterior do produto)
+await db.query("INSERT INTO promotions (product_id, promotional_price, starts_at, ends_at, is_active) VALUES ($1, 70, now(), now() + interval '30 days', true)", [prod.id])
+ok('base_price abaixo do preço promocional ativo é recusado (23514)', await code('UPDATE products SET base_price = 60 WHERE id=$1', [prod.id]) === '23514')
+ok('base_price acima do preço promocional ativo é aceito', await code('UPDATE products SET base_price = 95 WHERE id=$1', [prod.id]) === null)
+await db.query('UPDATE promotions SET is_active = false WHERE product_id=$1', [prod.id])
+ok('sem promoção ativa, o base_price pode baixar', await code('UPDATE products SET base_price = 60 WHERE id=$1', [prod.id]) === null)
+await db.query('UPDATE products SET base_price = 89.90 WHERE id=$1', [prod.id])
+
+// 010: atualização atômica de produto + categorias
+const badCat = '00000000-0000-0000-0000-000000000000'
+const upd1 = await code("SELECT catalog_update_product($1, '{\"name\":\"Nome novo\"}'::jsonb, ARRAY[$2]::uuid[])", [prod.id, badCat])
+ok('update com categoria inválida falha (23503) e NÃO altera o nome',
+  upd1 === '23503' && (await one('SELECT name FROM products WHERE id=$1', [prod.id])).name === 'Buquê de teste'
+  && (await one('SELECT count(*)::int n FROM product_categories WHERE product_id=$1', [prod.id])).n === 1)
+const upd2 = await code("SELECT catalog_update_product($1, '{\"name\":\"Buquê editado\",\"material\":null}'::jsonb, ARRAY[$2]::uuid[])", [prod.id, cats.cestas])
+ok('update com campos e categorias grava os dois', upd2 === null
+  && (await one('SELECT name FROM products WHERE id=$1', [prod.id])).name === 'Buquê editado'
+  && (await one('SELECT count(*)::int n FROM product_categories WHERE product_id=$1 AND category_id=$2', [prod.id, cats.cestas])).n === 1)
+ok('update de produto inexistente recusa (P0002)', await code("SELECT catalog_update_product($1, '{}'::jsonb, NULL)", [badCat]) === 'P0002')
+
+// 010: criação atômica de produto + categorias
+const novoJson = (slug) => JSON.stringify({ slug, name: 'Novo ' + slug, description: 'd', base_price: 10, stock_quantity: 1 })
+const created = await one('SELECT catalog_create_product($1::jsonb, ARRAY[$2]::uuid[]) AS id', [novoJson('novo-ok'), cats.buques])
+ok('create grava produto e categoria juntos', (await one('SELECT count(*)::int n FROM product_categories WHERE product_id=$1', [created.id])).n === 1)
+ok('create com categoria inválida falha (23503) sem deixar produto órfão',
+  await code('SELECT catalog_create_product($1::jsonb, ARRAY[$2]::uuid[])', [novoJson('orfao'), badCat]) === '23503'
+  && (await one("SELECT count(*)::int n FROM products WHERE slug='orfao'")).n === 0)
+ok('create sem categoria recusa (22023)', await code('SELECT catalog_create_product($1::jsonb, ARRAY[]::uuid[])', [novoJson('sem-cat')]) === '22023')
+ok('create com slug repetido recusa (23505)', await code('SELECT catalog_create_product($1::jsonb, ARRAY[$2]::uuid[])', [novoJson('novo-ok'), cats.buques]) === '23505')
+
 // segurança: só service_role executa as funções
 const perms = (await db.query(`
   SELECT p.proname, has_function_privilege('anon', p.oid, 'EXECUTE') a, has_function_privilege('authenticated', p.oid, 'EXECUTE') u, has_function_privilege('service_role', p.oid, 'EXECUTE') s
   FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'catalog\\_%' AND p.prorettype <> 'trigger'::regtype`)).rows
-ok(`funções catalog_* só para service_role (${perms.length} funções)`, perms.length === 4 && perms.every(x => !x.a && !x.u && x.s))
+ok(`funções catalog_* só para service_role (${perms.length} funções)`, perms.length === 6 && perms.every(x => !x.a && !x.u && x.s))
 
 console.log(`\n${pass} ok, ${fail} falharam`)
 process.exit(fail ? 1 : 0)

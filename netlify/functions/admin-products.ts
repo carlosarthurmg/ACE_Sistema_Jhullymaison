@@ -12,7 +12,7 @@ import { audit } from './_shared/audit'
 import { BUCKET, CATEGORY_EMBED, categoriesOf, imagesOf, IMAGE_FIELDS, PROMO_FIELDS, toAdminListItem } from './_shared/catalog'
 import {
   addonInput, addonPatch, clampInt, cleanSearch, productInput, productPatch, promotionInput,
-  promotionPatch, readJson, slugify, uuid, variantInput, variantPatch,
+  isValidPromotionWindow, promotionPatch, readJson, slugify, uuid, variantInput, variantPatch,
 } from './_shared/catalog-validation'
 import { requireAdmin } from './_shared/auth'
 import { assertDb, handle, HttpError } from './_shared/catalog-errors'
@@ -74,12 +74,13 @@ async function getBasePrice(db: SupabaseClient, productId: string): Promise<numb
   return Number(data.base_price)
 }
 
-async function insertProduct(db: SupabaseClient, fields: Record<string, unknown>, name: string): Promise<string> {
-  const base = slugify(name) || 'produto'
+// Produto e categorias são gravados numa transação só (função SQL): ou grava tudo, ou nada (RN10).
+async function createProduct(db: SupabaseClient, fields: Record<string, unknown>, categories: string[]): Promise<string> {
+  const base = slugify(fields.name as string) || 'produto'
   for (let i = 0; i < 4; i++) {
     const slug = i === 0 ? base : `${base}-${crypto.randomUUID().slice(0, 4)}`
-    const { data, error } = await db.from('products').insert({ ...fields, slug }).select('id').single()
-    if (!error) return data.id as string
+    const { data, error } = await db.rpc('catalog_create_product', { p_fields: { ...fields, slug }, p_categories: categories })
+    if (!error) return data as string
     if (error.code !== '23505') assertDb(error)
   }
   throw new HttpError(409, 'CONFLICT', 'Não foi possível gerar um endereço único para o produto.')
@@ -109,15 +110,7 @@ async function collection(req: Request, db: SupabaseClient, adminId: string): Pr
   if (req.method === 'POST') {
     const { category_ids, ...fields } = await readJson(req, productInput)
     const categories = await assertCategories(db, category_ids)
-    const id = await insertProduct(db, fields, fields.name)
-
-    // Se vincular as categorias falhar, desfaz o produto: nunca fica produto sem categoria (RN10).
-    const { error } = await db.rpc('catalog_set_product_categories', { p_product: id, p_categories: categories })
-    if (error) {
-      const undo = await db.from('products').delete().eq('id', id)
-      if (undo.error) console.error('rollback_failed', undo.error.code)
-      assertDb(error)
-    }
+    const id = await createProduct(db, fields, categories)
     await audit(db, adminId, 'product.create', 'product', id)
     return ok({ id }, 201)
   }
@@ -152,8 +145,8 @@ async function item(req: Request, db: SupabaseClient, adminId: string, id: strin
     await productExists(db, id)
     const categories = category_ids ? await assertCategories(db, category_ids) : null
 
-    if (Object.keys(fields).length) assertDb((await db.from('products').update(fields).eq('id', id)).error)
-    if (categories) assertDb((await db.rpc('catalog_set_product_categories', { p_product: id, p_categories: categories })).error)
+    // Campos e categorias numa transação só: se uma parte falhar, nada fica pela metade.
+    assertDb((await db.rpc('catalog_update_product', { p_product: id, p_fields: fields, p_categories: categories })).error)
 
     const action = fields.is_approved !== undefined ? 'product.approval' : 'product.update'
     await audit(db, adminId, action, 'product', id, { fields: [...Object.keys(fields), ...(category_ids ? ['category_ids'] : [])] })
@@ -207,8 +200,16 @@ async function child(
     if (Object.keys(input).length === 0) throw new HttpError(400, 'VALIDATION_ERROR', 'Nada para atualizar.')
     if (key === 'promotions') {
       if (typeof input.promotional_price === 'number') await assertPromotionPrice(db, productId, input.promotional_price)
-      if (input.starts_at && input.ends_at && new Date(input.ends_at as string) <= new Date(input.starts_at as string)) {
-        throw new HttpError(400, 'VALIDATION_ERROR', 'A data final deve ser posterior à inicial.')
+      if (input.starts_at !== undefined || input.ends_at !== undefined) {
+        // Só uma das datas pode vir no PATCH: a outra é a que já está salva no banco.
+        const saved = await db.from('promotions').select('starts_at, ends_at').eq('id', childId).eq('product_id', productId).maybeSingle()
+        assertDb(saved.error)
+        if (!saved.data) throw new HttpError(404, 'NOT_FOUND', 'Registro não encontrado.')
+        const startsAt = (input.starts_at as string | undefined) ?? (saved.data.starts_at as string)
+        const endsAt = (input.ends_at as string | undefined) ?? (saved.data.ends_at as string)
+        if (!isValidPromotionWindow(startsAt, endsAt)) {
+          throw new HttpError(400, 'VALIDATION_ERROR', 'A data final deve ser posterior à inicial.')
+        }
       }
     }
     const { data, error } = await db.from(cfg.table).update(input).eq('id', childId).eq('product_id', productId).select()
