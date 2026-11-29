@@ -14,10 +14,10 @@ import {
   addonInput, addonPatch, clampInt, cleanSearch, productInput, productPatch, promotionInput,
   promotionPatch, readJson, slugify, uuid, variantInput, variantPatch,
 } from './_shared/catalog-validation'
-import { requireAdmin } from './_shared/permissions'
+import { requireAdmin } from './_shared/auth'
 import { assertDb, handle, HttpError } from './_shared/catalog-errors'
 import { noContent, ok } from './_shared/response'
-import { supabaseAdmin } from './_shared/supabase'
+import { getServiceClient } from './_shared/supabase'
 
 export const config: Config = {
   path: [
@@ -232,8 +232,10 @@ async function child(
 
 export default async (req: Request): Promise<Response> =>
   handle(async () => {
-    const admin = await requireAdmin(req)
-    const db = supabaseAdmin()
+    const auth = await requireAdmin(req)
+    if (!auth.ok) return auth.response
+    const admin = { id: auth.userId }
+    const db = getServiceClient()
     // /api/admin/products/:id/:sub/:childId
     const parts = new URL(req.url).pathname.replace(/\/+$/, '').split('/').filter(Boolean)
     const [, , , rawId, sub, rawChild] = parts

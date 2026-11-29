@@ -8,7 +8,7 @@ import { CATEGORY_EMBED, IMAGE_FIELDS, PROMO_FIELDS, toDetail, toListItem } from
 import { cleanSearch, clampInt } from './_shared/catalog-validation'
 import { assertDb, handle, HttpError } from './_shared/catalog-errors'
 import { ok } from './_shared/response'
-import { supabaseAdmin } from './_shared/supabase'
+import { getServiceClient } from './_shared/supabase'
 
 export const config: Config = { path: ['/api/products', '/api/products/:slug'] }
 
@@ -95,7 +95,7 @@ async function detail(db: SupabaseClient, slug: string): Promise<Response> {
 export default async (req: Request, ctx: Context): Promise<Response> =>
   handle(async () => {
     if (req.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Método não permitido.')
-    const db = supabaseAdmin()
+    const db = getServiceClient()
     const slug = ctx.params?.slug
     return slug ? detail(db, slug) : list(db, new URL(req.url).searchParams)
   })

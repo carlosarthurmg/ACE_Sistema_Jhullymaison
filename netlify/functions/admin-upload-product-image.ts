@@ -10,10 +10,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { audit } from './_shared/audit'
 import { BUCKET, imagesOf, IMAGE_FIELDS } from './_shared/catalog'
 import { imagePatch, readJson, uuid } from './_shared/catalog-validation'
-import { requireAdmin } from './_shared/permissions'
+import { requireAdmin } from './_shared/auth'
 import { assertDb, handle, HttpError } from './_shared/catalog-errors'
 import { noContent, ok } from './_shared/response'
-import { supabaseAdmin } from './_shared/supabase'
+import { getServiceClient } from './_shared/supabase'
 
 export const config: Config = {
   path: ['/api/admin/products/:id/image', '/api/admin/products/:id/image/:imageId'],
@@ -135,8 +135,10 @@ async function remove(db: SupabaseClient, adminId: string, productId: string, im
 
 export default async (req: Request, ctx: Context): Promise<Response> =>
   handle(async () => {
-    const admin = await requireAdmin(req)
-    const db = supabaseAdmin()
+    const auth = await requireAdmin(req)
+    if (!auth.ok) return auth.response
+    const admin = { id: auth.userId }
+    const db = getServiceClient()
     const productId = uuid.parse(ctx.params?.id)
     const imageId = ctx.params?.imageId ? uuid.parse(ctx.params.imageId) : undefined
 
